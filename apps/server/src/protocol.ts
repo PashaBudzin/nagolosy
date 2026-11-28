@@ -76,6 +76,21 @@ export interface CompetitionResult {
   leaderboard: LeaderboardEntry[]
 }
 
+/** A chat message broadcast to everyone in a competition room. */
+export interface CompetitionChatMessage {
+  id: string
+  authorId: string
+  author: string
+  text: string
+  /** Unix timestamp in milliseconds. */
+  at: number
+}
+
+/** Text longer than this is truncated by the server. */
+export const MAX_CHAT_LENGTH = 500
+/** Messages kept in room history and sent to late joiners. */
+export const MAX_CHAT_MESSAGES = 50
+
 export type ClientMessage =
   | { type: "create"; name: string; config?: Partial<CompetitionConfig> }
   | { type: "join"; code: string; name: string }
@@ -87,6 +102,8 @@ export type ClientMessage =
   | { type: "answer"; index: number; optionIndex: number }
   /** Lock in the current selection for the rest of the round. */
   | { type: "settle"; index: number }
+  /** Send a short message to everyone in the room (any phase). */
+  | { type: "chat"; text: string }
   /** Ask the server to resend the current state (recovers dropped messages). */
   | { type: "resync" }
   | { type: "playAgain" }
@@ -109,6 +126,8 @@ export interface WelcomeMessage {
   reveal?: CompetitionReveal
   result?: CompetitionResult
   answeredCount?: { answered: number; total: number }
+  /** Recent chat history, including for players who join mid-game. */
+  chat?: CompetitionChatMessage[]
 }
 
 export type ServerMessage =
@@ -121,6 +140,7 @@ export type ServerMessage =
   | { type: "answerAccepted"; index: number; optionIndex: number }
   | { type: "answerLocked"; index: number }
   | { type: "answerProgress"; answered: number; total: number }
+  | { type: "chat"; message: CompetitionChatMessage }
   | { type: "reveal"; reveal: CompetitionReveal }
   | { type: "gameEnd"; result: CompetitionResult }
   | { type: "lobby"; players: CompetitionPlayer[]; config: CompetitionConfig }

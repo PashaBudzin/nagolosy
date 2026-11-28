@@ -3,6 +3,7 @@ import {
   DEFAULT_COMPETITION_CONFIG,
   type AnswerProgress,
   type ClientMessage,
+  type CompetitionChatMessage,
   type CompetitionConfig,
   type CompetitionPhase,
   type CompetitionPlayer,
@@ -12,6 +13,11 @@ import {
   type CompetitionReveal,
   type ServerMessage,
 } from "@/lib/competition-types"
+import {
+  appendChatMessage,
+  chatHistorySnapshot,
+  cleanChatText,
+} from "@/lib/competition-chat"
 
 export type ConnectionStatus =
   "connecting" | "connected" | "reconnecting" | "offline"
@@ -25,6 +31,7 @@ export interface CompetitionState {
   phase: CompetitionPhase
   players: CompetitionPlayer[]
   config: CompetitionConfig
+  chat: CompetitionChatMessage[]
   question: CompetitionQuestionPayload | null
   reveal: CompetitionReveal | null
   result: CompetitionResult | null
@@ -46,6 +53,7 @@ const initialState: CompetitionState = {
   phase: "lobby",
   players: [],
   config: DEFAULT_COMPETITION_CONFIG,
+  chat: [],
   question: null,
   reveal: null,
   result: null,
@@ -219,6 +227,9 @@ export function useCompetition(roomCode = "") {
             phase: message.phase,
             players: message.players,
             config: message.config,
+            chat: message.chat
+              ? chatHistorySnapshot(message.chat)
+              : previous.chat,
             question: message.question ?? null,
             selected: message.selected ?? null,
             settled: message.settled ?? false,
@@ -296,6 +307,13 @@ export function useCompetition(roomCode = "") {
           setState((previous) => ({
             ...previous,
             progress: { answered: message.answered, total: message.total },
+          }))
+          return
+
+        case "chat":
+          setState((previous) => ({
+            ...previous,
+            chat: appendChatMessage(previous.chat, message.message),
           }))
           return
 
@@ -616,6 +634,22 @@ export function useCompetition(roomCode = "") {
     [send]
   )
 
+  const sendChat = useCallback(
+    (text: string) => {
+      const cleaned = cleanChatText(text)
+      if (!cleaned) return false
+      if (!send({ type: "chat", text: cleaned })) {
+        setState((previous) => ({
+          ...previous,
+          error: "Немає з'єднання з сервером",
+        }))
+        return false
+      }
+      return true
+    },
+    [send]
+  )
+
   const playAgain = useCallback(() => {
     send({ type: "playAgain" })
   }, [send])
@@ -648,6 +682,7 @@ export function useCompetition(roomCode = "") {
     start,
     answer,
     settle,
+    sendChat,
     playAgain,
     leave,
     clearError,

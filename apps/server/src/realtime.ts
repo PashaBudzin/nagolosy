@@ -5,6 +5,7 @@ import type {
   ClientMessage,
   CompetitionAnswer,
   CompetitionCategory,
+  CompetitionChatMessage,
   CompetitionConfig,
   CompetitionPhase,
   CompetitionPlayer,
@@ -16,7 +17,9 @@ import type {
   ServerMessage,
   WelcomeMessage,
 } from "./protocol.ts"
+import { MAX_CHAT_LENGTH, MAX_CHAT_MESSAGES } from "./protocol.ts"
 
+const CHAT_COOLDOWN_MS = 800
 const MAX_PLAYERS = 10
 const MIN_PLAYERS = 2
 const MAX_QUESTIONS = 30
@@ -64,6 +67,8 @@ interface RoomPlayer {
   /** Current selection — still editable until `settled`. */
   answer: PlayerAnswer | null
   settled: boolean
+  /** Last accepted chat message, used to throttle spam. */
+  lastChatAt: number
 }
 
 interface Room {
@@ -82,6 +87,8 @@ interface Room {
   emptySince: number | null
   revealPayload: CompetitionReveal | null
   resultPayload: CompetitionResult | null
+  /** Capped history so players who join/reconnect can catch up. */
+  chat: CompetitionChatMessage[]
 }
 
 interface ClientMeta {
@@ -293,6 +300,7 @@ function welcomeFor(room: Room, player: RoomPlayer): WelcomeMessage {
     players: playerList(room),
     config: room.config,
     answeredCount: answerProgress(room),
+    chat: [...room.chat],
   }
 
   if (room.phase === "playing" || room.phase === "reveal") {
@@ -399,6 +407,7 @@ function createRoom(config: CompetitionConfig): Room {
     emptySince: null,
     revealPayload: null,
     resultPayload: null,
+    chat: [],
   }
 }
 
@@ -414,6 +423,7 @@ function addPlayer(room: Room, name: string, socket: WebSocket): RoomPlayer {
     totalTimeMs: 0,
     answer: null,
     settled: false,
+    lastChatAt: 0,
   }
   room.players.set(player.id, player)
   const meta = getMeta(socket)
@@ -933,6 +943,36 @@ function handleMessage(socket: WebSocket, message: ClientMessage) {
         ...answerProgress(room),
       })
       maybeScheduleReveal(room)
+      return
+    }
+
+    case "chat": {
+      const context = currentRoom(socket)
+      if (!context) {
+        send(socket, { type: "error", message: "Ви не в кімнаті" })
+        return
+      }
+
+      const { room, player } = context
+      const text = cleanText(message.text, MAX_CHAT_LENGTH)
+      if (!text) return
+
+      // A short cooldown keeps the chat usable without letting one player
+      // flood the room (and everyone's screen during a round).
+      const now = Date.now()
+      if (now - player.lastChatAt < CHAT_COOLDOWN_MS) return
+      player.lastChatAt = now
+
+      const chatMessage: CompetitionChatMessage = {
+        id: randomUUID(),
+        authorId: player.id,
+        author: player.name,
+        text,
+        at: now,
+      }
+      room.chat.push(chatMessage)
+      if (room.chat.length > MAX_CHAT_MESSAGES) room.chat.shift()
+      broadcast(room, { type: "chat", message: chatMessage })
       return
     }
 

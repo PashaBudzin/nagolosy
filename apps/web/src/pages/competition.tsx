@@ -6,6 +6,7 @@ import { CompetitionEntry } from "@/components/competition-entry"
 import { CompetitionLobby } from "@/components/competition-lobby"
 import { CompetitionGame } from "@/components/competition-game"
 import { CompetitionResults } from "@/components/competition-results"
+import { CompetitionChat } from "@/components/competition-chat"
 import { useCompetition } from "@/hooks/use-competition"
 import { cn } from "@/lib/utils"
 
@@ -152,6 +153,15 @@ export function Competition() {
         <p className="rounded-xl border bg-muted/40 p-6 text-center text-sm text-muted-foreground">
           Готуємо питання…
         </p>
+      )}
+
+      {competition.code && (
+        <CompetitionChat
+          messages={competition.chat}
+          playerId={competition.playerId ?? ""}
+          connected={competition.status === "connected"}
+          onSend={competition.sendChat}
+        />
       )}
     </div>
   )
